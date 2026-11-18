@@ -604,3 +604,73 @@ describe("isTerminal", () => {
     expect(isTerminal("solving")).toBe(false);
   });
 });
+
+describe("lost long-poll GETs", () => {
+  type Step = "reset" | { status: number; body: unknown };
+  function scripted(steps: Step[]) {
+    const methods: string[] = [];
+    let i = 0;
+    const fetch: FetchLike = async (_input, init = {}) => {
+      methods.push(init.method ?? "GET");
+      const step = steps[Math.min(i++, steps.length - 1)]!;
+      if (step === "reset") throw new TypeError("fetch failed: ECONNRESET");
+      return new Response(JSON.stringify(step.body), {
+        status: step.status,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+    return { nc: new NoneCap({ apiKey: "nc_test", fetch }), methods };
+  }
+  const params = { type: "hcaptcha" as const, sitekey: "sk", url: "https://e.com" };
+
+  it("re-polls the same solve after a reset instead of failing the solve", async () => {
+    const { nc, methods } = scripted([
+      { status: 202, body: baseSolve({ status: "pending" }) },
+      "reset",
+      { status: 200, body: baseSolve({ status: "solved", token: "TOK" }) },
+    ]);
+    const solve = await nc.solve(params);
+    expect(solve.token).toBe("TOK");
+    expect(methods).toEqual(["POST", "GET", "GET"]);
+  });
+
+  it("re-polls after a 5xx on the long-poll", async () => {
+    const { nc, methods } = scripted([
+      { status: 202, body: baseSolve({ status: "pending" }) },
+      { status: 502, body: { error: { code: "bad_gateway", message: "upstream", param: null } } },
+      { status: 200, body: baseSolve({ status: "solved", token: "TOK" }) },
+    ]);
+    expect((await nc.solve(params)).token).toBe("TOK");
+    expect(methods).toEqual(["POST", "GET", "GET"]);
+  });
+
+  it("does not retry a 4xx on the long-poll", async () => {
+    const { nc, methods } = scripted([
+      { status: 202, body: baseSolve({ status: "pending" }) },
+      { status: 404, body: { error: { code: "not_found", message: "gone", param: null } } },
+    ]);
+    await expect(nc.solve(params)).rejects.toBeInstanceOf(NotFoundError);
+    expect(methods).toEqual(["POST", "GET"]);
+  });
+
+  it("an abort during the retry pause rejects at once without another poll", async () => {
+    const { nc, methods } = scripted([{ status: 202, body: baseSolve({ status: "pending" }) }, "reset"]);
+    const ac = new AbortController();
+    const reason = new Error("caller gave up");
+    setTimeout(() => ac.abort(reason), 100);
+    const t0 = Date.now();
+    const err = await nc.solve(params, { signal: ac.signal }).catch((e) => e);
+    expect(err).toBe(reason);
+    expect(Date.now() - t0).toBeLessThan(600);
+    expect(methods).toEqual(["POST", "GET"]);
+  });
+
+  it("lost polls until the deadline end in TimeoutError carrying the solve id", async () => {
+    const { nc, methods } = scripted([{ status: 202, body: baseSolve({ status: "pending" }) }, "reset"]);
+    const err = await nc.solve(params, { timeout: 50 }).catch((e) => e);
+    expect(err).toBeInstanceOf(TimeoutError);
+    expect((err as TimeoutError).solveId).toBe("solve_1");
+    expect(methods[0]).toBe("POST");
+    expect(methods.slice(1).every((m) => m === "GET")).toBe(true);
+  });
+});

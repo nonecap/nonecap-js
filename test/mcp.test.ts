@@ -152,14 +152,27 @@ describe("solve_hcaptcha", () => {
   it("keeps the solve id when polling breaks after the submit went through", async () => {
     const { call, calls } = await connect([
       () => ({ status: 202, body: baseSolve() }),
-      () => ({ status: 500, body: { error: { code: "internal_error", message: "Boom.", param: null } } }),
+      () => ({ status: 403, body: { error: { code: "forbidden", message: "Key revoked.", param: null } } }),
     ]);
     const res = await call("solve_hcaptcha", { sitekey: "sk", url: "https://example.com" });
     expect(res.isError).toBe(false);
     expect(res.json).toMatchObject({ id: "solve_1", status: "pending" });
     expect(res.note).toMatch(/get_solve/);
-    expect(res.note).toMatch(/internal_error: Boom\./);
+    expect(res.note).toMatch(/forbidden: Key revoked\./);
     expect(calls.filter((c) => c.init.method === "POST")).toHaveLength(1);
+  });
+
+  it("keeps polling through 5xx answers and hands back the solve id when the wait ends", async () => {
+    const { call, calls } = await connect([
+      () => ({ status: 202, body: baseSolve() }),
+      () => ({ status: 500, body: { error: { code: "internal_error", message: "Boom.", param: null } } }),
+    ]);
+    const res = await call("solve_hcaptcha", { sitekey: "sk", url: "https://example.com", wait_seconds: 1 });
+    expect(res.isError).toBe(false);
+    expect(res.json).toMatchObject({ id: "solve_1", status: "pending" });
+    expect(res.note).toMatch(/get_solve/);
+    expect(calls.filter((c) => c.init.method === "POST")).toHaveLength(1);
+    expect(calls.filter((c) => c.init.method !== "POST").length).toBeGreaterThanOrEqual(1);
   });
 
   it("caps wait_seconds under the 60 s client request timeout", async () => {

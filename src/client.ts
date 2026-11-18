@@ -600,12 +600,48 @@ export class SolveHandle {
           { solveId: this.id, solve: this.#solve },
         );
       }
-      this.#solve = await this.#client.solves.retrieve(this.id, {
-        wait: waitSeconds(deadline),
-        signal: options.signal,
-      });
+      try {
+        this.#solve = await this.#client.solves.retrieve(this.id, {
+          wait: waitSeconds(deadline),
+          signal: options.signal,
+        });
+      } catch (err) {
+        if (options.signal?.aborted || !isLostPoll(err)) throw err;
+        await sleep(Math.max(0, Math.min(POLL_RETRY_DELAY_MS, deadline - Date.now())), options.signal);
+      }
     }
   }
+}
+
+/** Pause between re-polls after a long-poll GET was lost (reset, timeout, 5xx). */
+const POLL_RETRY_DELAY_MS = 1000;
+
+/**
+ * A lost long-poll GET leaves the solve running server-side, so the poll loop
+ * re-polls the same id instead of surfacing an error callers turn into a
+ * re-solve. A TimeoutError carrying a solveId is a solve wait, not a lost request.
+ */
+function isLostPoll(err: unknown): boolean {
+  if (err instanceof ConnectionError) return true;
+  if (err instanceof TimeoutError) return err.solveId === undefined;
+  return err instanceof APIError && (err.status ?? 0) >= 500;
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const aborted = () =>
+      signal!.reason instanceof Error ? signal!.reason : new NoneCapError("Request aborted.");
+    if (signal?.aborted) return reject(aborted());
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(aborted());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 /**
