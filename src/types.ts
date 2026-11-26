@@ -107,7 +107,12 @@ export type SolveErrorReason =
   | "refused_wording_unescaped"
   /** NoneCap is pacing solves for this sitekey and no slot opened before the solve deadline,
    *  so this one was not started. Not charged; retry after a short wait. */
-  | "session_capped";
+  | "session_capped"
+  /** hCaptcha rejected the rqdata sent with the task; read it again from the site. Not charged. */
+  | "rqdata_rejected"
+  /** hCaptcha rejected every challenge request for the sitekey, as it does for a sitekey it does
+   *  not recognise; copy the sitekey again from the site. Not charged. */
+  | "sitekey_not_served";
 
 /** The error attached to a solve that did not succeed. */
 export interface SolveError {

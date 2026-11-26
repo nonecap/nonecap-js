@@ -332,6 +332,8 @@ describe("error mapping", () => {
     { code: "challenge_not_loaded", reason: "recaptcha_not_loaded" satisfies SolveErrorReason, retryable: false },
     { code: "token_not_granted", reason: "refused_wording_unescaped" satisfies SolveErrorReason, retryable: true },
     { code: "capacity_exhausted", reason: "session_capped" satisfies SolveErrorReason, retryable: true },
+    { code: "challenge_not_loaded", reason: "rqdata_rejected" satisfies SolveErrorReason, retryable: false },
+    { code: "challenge_not_loaded", reason: "sitekey_not_served" satisfies SolveErrorReason, retryable: false },
   ])("surfaces $reason under $code", async ({ code, reason, retryable }) => {
     const failed = baseSolve({
       status: "failed",

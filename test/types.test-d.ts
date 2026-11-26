@@ -38,6 +38,8 @@ const reason5: SolveErrorReason = "browser_lane_capped";
 const reason6: SolveErrorReason = "recaptcha_not_loaded";
 const reason7: SolveErrorReason = "refused_wording_unescaped";
 const reason8: SolveErrorReason = "session_capped";
+const reason9: SolveErrorReason = "rqdata_rejected";
+const reason10: SolveErrorReason = "sitekey_not_served";
 
 // @ts-expect-error a reason the API never defined must not compile.
 const badReason: SolveErrorReason = "proxy_egress_blockd";
