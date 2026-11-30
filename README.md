@@ -260,7 +260,7 @@ const result = await nc.recognize({
 });
 ```
 
-`image_label_binary` answers pages of 9 booleans (`boolean[][]`), `image_label_area_select` one box per task (`null` when there is no point) plus `points` per task, and `image_drag_drop` the drop box for each entity per task. The return type follows the request, so TypeScript knows which one you got.
+`image_label_binary` answers pages of 9 booleans (`boolean[][]`), `image_label_area_select` one box per task (`null` when there is no point) plus `points` per task, and `image_drag_drop` the drop box for each entity per task. The return type follows the request, so TypeScript knows which one you got. `requester_question_example` holds the example image or images the challenge shows with the instruction, exactly as the challenge supplies them (1 to 3, base64 or hCaptcha URLs). A task whose instruction refers to an example cannot be answered without it.
 
 When no answer comes back the call throws `RecognitionFailedError` and nothing is charged. An answered call's charge is final. You can tell us whether the answer worked on the challenge, which helps us track accuracy; it is optional, free, and does not refund the call:
 
