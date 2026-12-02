@@ -38,6 +38,8 @@ interface SolveCreateBase {
    * Optional. Send the user agent of the browser that loaded the page, as is.
    * On most sites it changes nothing; on some it is required for the token to be accepted.
    * If you do not have it, leave the field out.
+   * The solve may present a different browser than the one you send; submit the token
+   * with the `user_agent` in the response.
    */
   user_agent?: string;
   /** Proxy to route the solve through, as a structured object or a URL string. */
