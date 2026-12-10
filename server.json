@@ -8,13 +8,13 @@
     "url": "https://github.com/nonecap/nonecap-js",
     "source": "github"
   },
-  "version": "0.14.2",
+  "version": "0.14.3",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "nonecap",
-      "version": "0.14.2",
+      "version": "0.14.3",
       "transport": {
         "type": "stdio"
       },

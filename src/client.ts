@@ -309,7 +309,8 @@ export class NoneCap {
    *
    * An answered call's charge is final. Throws {@link RecognitionFailedError}
    * when no answer came back (nothing is charged then), {@link ValidationError}
-   * for a malformed request.
+   * for a malformed request. A 503 (a transient miss, nothing charged) is retried
+   * up to twice, waiting its `Retry-After` (at most 10 s), before it is thrown.
    *
    * ```ts
    * const { id, data } = await nc.recognize({
@@ -334,11 +335,21 @@ export class NoneCap {
     options?: { signal?: AbortSignal },
   ): Promise<RecognizeTasklistDragDropResult>;
   recognize(params: RecognizeParams, options?: { signal?: AbortSignal }): Promise<RecognizeResult>;
-  recognize(params: RecognizeParams, options: { signal?: AbortSignal } = {}): Promise<RecognizeResult> {
-    return this.#request<RecognizeResult>("POST", "/v1/recognize", {
-      body: params,
-      signal: options.signal,
-    });
+  async recognize(params: RecognizeParams, options: { signal?: AbortSignal } = {}): Promise<RecognizeResult> {
+    for (let retry = 0; ; retry++) {
+      try {
+        return await this.#request<RecognizeResult>("POST", "/v1/recognize", {
+          body: params,
+          signal: options.signal,
+        });
+      } catch (err) {
+        if (retry >= RECOGNIZE_RETRIES || options.signal?.aborted || !(err instanceof APIError) || err.status !== 503) {
+          throw err;
+        }
+        const wait = Math.min(err.retryAfter ?? RECOGNIZE_RETRY_DEFAULT_S, RECOGNIZE_RETRY_MAX_S);
+        await sleep(wait * 1000, options.signal);
+      }
+    }
   }
 
   /**
@@ -612,6 +623,12 @@ export class SolveHandle {
     }
   }
 }
+
+/** Retries of a recognize call the API answered 503 (a transient miss, uncharged). */
+const RECOGNIZE_RETRIES = 2;
+/** The wait before such a retry when the 503 carried no `Retry-After`, and the cap on one that did. */
+const RECOGNIZE_RETRY_DEFAULT_S = 2;
+const RECOGNIZE_RETRY_MAX_S = 10;
 
 /** Pause between re-polls after a long-poll GET was lost (reset, timeout, 5xx). */
 const POLL_RETRY_DELAY_MS = 1000;

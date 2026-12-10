@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
+  APIError,
   NoneCap,
   NotFoundError,
   RateLimitError,
@@ -172,5 +173,55 @@ describe("reportRecognitionOutcome", () => {
     const err = await nc.reportRecognitionOutcome("extsess_1", "solved").catch((e) => e);
     expect(err).toBeInstanceOf(ValidationError);
     expect(err.param).toBe("result");
+  });
+});
+
+describe("recognize on a 503 (transient miss, nothing charged)", () => {
+  const busy = (retryAfter?: string) => () => ({
+    status: 503,
+    body: { error: { code: "internal_error", message: "Recognition is temporarily unavailable.", param: null } },
+    ...(retryAfter ? { headers: { "Retry-After": retryAfter } } : {}),
+  });
+  const answer = () => ({ status: 200, body: { id: "extsess_9", data: [true], credits_charged: 5 } });
+
+  it("waits Retry-After and retries, never reading it as unsupported", async () => {
+    vi.useFakeTimers();
+    try {
+      const { nc, calls } = client([busy("2"), answer]);
+      const p = nc.recognize({ type: "hcaptcha", task: "Please click each image containing a bus", image_data: ["a"] });
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(p).resolves.toMatchObject({ id: "extsess_9", data: [true] });
+      expect(calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("caps the wait at 10 s and gives up after two retries with the 503", async () => {
+    vi.useFakeTimers();
+    try {
+      const { nc, calls } = client([busy("120")]);
+      const p = nc.recognize({ type: "hcaptcha", task: "Please click each image containing a bus", image_data: ["a"] });
+      const settled = expect(p).rejects.toSatisfy(
+        (e: unknown) => e instanceof APIError && e.status === 503 && !(e instanceof RecognitionFailedError),
+      );
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(10_001);
+      await settled;
+      expect(calls).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not retry a 422 recognition_failed", async () => {
+    const { nc, calls } = client([apiError(422, "recognition_failed", "This puzzle is not supported yet.")]);
+    await expect(
+      nc.recognize({ type: "hcaptcha", task: "Please click each image containing a bus", image_data: ["a"] }),
+    ).rejects.toBeInstanceOf(RecognitionFailedError);
+    expect(calls).toHaveLength(1);
   });
 });
