@@ -100,7 +100,7 @@ curl "https://api.nonecap.com/v1/solves?wait=30" \
 
 ## 4. Submit the token
 
-Tokens are single-use and expire within minutes, so solve right before you submit.
+Tokens are single-use and expire in about two minutes, so submit right away.
 
 In a browser you control (Playwright `page.evaluate`, Puppeteer, CDP, browser-use), put the token in the widget's fields and fire its callback if it has one:
 
